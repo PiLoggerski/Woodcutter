@@ -6,6 +6,7 @@ import threading
 from queue import Queue, Empty
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
+
 def get_player_main_hand_item() -> str:
     player_hand_items = str(ms.player_hand_items())
     main_hand = ""
@@ -20,6 +21,7 @@ def get_player_main_hand_item() -> str:
         pass
 
     return main_hand
+
 
 def get_player_orientation() -> list:
     yaw, pitch = ms.player_orientation()
@@ -49,14 +51,13 @@ def find_blocks(player_pos: list, reach:int, blocks: list) -> list:
     append = list.append
 
 
-    found = []
-
     player_dir = get_player_orientation()[0]
     
-
+    found = []
     if 45 <= abs(player_dir) <= 135:
         d = reach if player_dir<0 else -reach
         nx = x + d
+
         for iy in range(0, reach_up+1):
             ny = y + iy
             for iz in range(-reach_sideways, reach_sideways+1):
@@ -68,6 +69,7 @@ def find_blocks(player_pos: list, reach:int, blocks: list) -> list:
     else:
         d = reach if -45<player_dir<45 else -reach
         nz = z + d
+
         for iy in range(0, reach_up+1):
             ny = y + iy
             for ix in range(-reach_sideways, reach_sideways+1):
@@ -75,9 +77,7 @@ def find_blocks(player_pos: list, reach:int, blocks: list) -> list:
                 if getblock(nx, ny, nz) in blocks_set:
                     append(found, [nx,ny,nz])
         
-
     return found
-
 
 
 def look_at_block(target: list, player_pos:list) -> None:
@@ -124,12 +124,14 @@ def look_at_block(target: list, player_pos:list) -> None:
             
     dy/=n
     dp/=n
-    for i in range(n):
+    for _ in range(n):
         direction[0]+=dy
         direction[1]+=dp
         ms.player_set_orientation(direction[0]+dy, direction[1]+dp)
         
         sleep(0.015)
+
+
 
 axes = {"minecraft:wooden_axe":1.5,"minecraft:stone_axe":0.75,"minecraft:copper_axe":0.6,"minecraft:iron_axe":0.5,"minecraft:golden_axe":0.25,"minecraft:diamond_axe":0.4,"minecraft:netherite_axe":0.35}
 axe = get_player_main_hand_item()
@@ -144,11 +146,12 @@ block_list = block_list_by_axe[axe]
 find_blocks_queue = Queue()
 mine_blocks_queue = Queue()
 stop_event = threading.Event()
+ready_to_mine = threading.Event()
 STOP = object()
 lock = threading.Lock()
 blocks_mined = 0
 
-walk:bool = False
+
 
 def positioner():
     global blocks_mined
@@ -180,6 +183,8 @@ def positioner():
 
         sleep(0.3)
 
+    clear_queue(find_blocks_queue)
+    clear_queue(mine_blocks_queue)
     find_blocks_queue.put(STOP)
 
 
@@ -218,18 +223,18 @@ def checker():
         find_blocks_queue.task_done()
 
 
-    
-
-
 def miner():
     global blocks_mined
     while True:
+
+        if not ready_to_mine.wait(timeout=0.5):
+            continue
+
         try:
             task = mine_blocks_queue.get(timeout=1)
             if task is STOP:
                 mine_blocks_queue.put(STOP)
                 mine_blocks_queue.task_done()
-                ms.player_press_attack(False)
                 break
 
         except Empty:
@@ -238,19 +243,23 @@ def miner():
         block_found = task[0]
         player_pos = task [1]
 
-
-
         try:
             look_at_block(block_found, player_pos) 
             targeted_block = ms.player_get_targeted_block()[0]
+
         except TypeError:
             targeted_block = []
+
+
         if block_found == targeted_block:
             ms.player_press_attack(True)
+
             with lock:
                 blocks_mined += 1
+
             sleep(sleep_duration)
             ms.player_press_attack(False)
+
         else:
             task[2] += 1
             if task[2] <=2:
@@ -271,8 +280,19 @@ def clear_queue(q):
 
 def on_press(key):
     if key == keyboard.Key.delete:
+        ready_to_mine.clear()
         stop_event.set()
+        ms.player_press_attack(False)
+        sleep(0.5)
+        ready_to_mine.set()
         return False
+    
+    elif key == keyboard.KeyCode.from_char("m"):
+        if ready_to_mine.is_set():
+            ready_to_mine.clear()
+        else:
+            ready_to_mine.set()
+
 
 executor = ThreadPoolExecutor(max_workers=4)
    
