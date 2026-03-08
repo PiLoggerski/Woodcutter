@@ -6,6 +6,21 @@ import threading
 from queue import Queue, Empty
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
+def get_player_main_hand_item() -> str:
+    player_hand_items = str(ms.player_hand_items())
+    main_hand = ""
+    try:
+        a = (player_hand_items.index("'item': '")) + 9
+        for i in player_hand_items[a:]:
+            if i == "'":
+                break
+            main_hand+=i
+
+    except ValueError:
+        pass
+
+    return main_hand
+
 def get_player_orientation() -> list:
     yaw, pitch = ms.player_orientation()
 
@@ -19,6 +34,7 @@ def get_player_orientation() -> list:
             yaw %= 180
         
     return [yaw, pitch]
+
 
 def find_blocks(player_pos: list, reach:int, blocks: list) -> list:
     x = floor(player_pos[0])
@@ -115,8 +131,15 @@ def look_at_block(target: list, player_pos:list) -> None:
         
         sleep(0.015)
 
+axes = {"minecraft:wooden_axe":1.5,"minecraft:stone_axe":0.75,"minecraft:copper_axe":0.6,"minecraft:iron_axe":0.5,"minecraft:golden_axe":0.25,"minecraft:diamond_axe":0.4,"minecraft:netherite_axe":0.35}
+axe = get_player_main_hand_item()
+if axe == "": raise AttributeError("You haven't equipped any axe")
+sleep_duration = axes[axe] + 0.3
 
-block_list = ["minecraft:oak_wood[axis=x]", "minecraft:oak_wood[axis=y]", "minecraft:oak_wood[axis=z]"]
+# this is useful only on a certain minecraft servers with axe - mined wood type progression
+block_list_by_axe = {"minecraft:wooden_axe": ["minecraft:oak_wood[axis=x]", "minecraft:oak_wood[axis=y]", "minecraft:oak_wood[axis=z]"], "minecraft:stone_axe":["minecraft:birch_wood[axis=x]", "minecraft:birch_wood[axis=y]", "minecraft:birch_wood[axis=z]"]}
+block_list = block_list_by_axe[axe]
+
 
 find_blocks_queue = Queue()
 mine_blocks_queue = Queue()
@@ -226,7 +249,7 @@ def miner():
             ms.player_press_attack(True)
             with lock:
                 blocks_mined += 1
-            sleep(1.8)
+            sleep(sleep_duration)
             ms.player_press_attack(False)
         else:
             task[2] += 1
