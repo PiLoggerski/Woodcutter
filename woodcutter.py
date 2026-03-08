@@ -6,6 +6,19 @@ import threading
 from queue import Queue, Empty
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
+def get_player_orientation() -> list:
+    yaw, pitch = ms.player_orientation()
+
+    if yaw > 180 or yaw < -180:
+        yaw%=360
+        if yaw > 180:
+            yaw *= -1
+            yaw %= 180
+            yaw *= -1
+        else:
+            yaw %= 180
+        
+    return [yaw, pitch]
 
 def find_blocks(player_pos: list, reach:int, blocks: list) -> list:
     x = floor(player_pos[0])
@@ -22,23 +35,11 @@ def find_blocks(player_pos: list, reach:int, blocks: list) -> list:
 
     found = []
 
-    player_dir = ms.player_orientation()[0]
-    if player_dir > 360:
-        player_dir%=360
-    elif player_dir < -360:
-        player_dir*=-1
-        player_dir%=360
-        player_dir*=-1
-    if player_dir > 180:
-        player_dir *= -1
-        player_dir %= 180
-        player_dir *= -1
-    elif player_dir < -180:
-        player_dir %= 180
+    player_dir = get_player_orientation()[0]
     
 
     if 45 <= abs(player_dir) <= 135:
-        d = - reach * player_dir/abs(player_dir)
+        d = reach if player_dir<0 else -reach
         nx = x + d
         for iy in range(0, reach_up+1):
             ny = y + iy
@@ -49,7 +50,7 @@ def find_blocks(player_pos: list, reach:int, blocks: list) -> list:
         
 
     else:
-        d = - reach * (abs(player_dir)-45)/abs(abs(player_dir)-45)
+        d = reach if -45<player_dir<45 else -reach
         nz = z + d
         for iy in range(0, reach_up+1):
             ny = y + iy
@@ -89,14 +90,7 @@ def look_at_block(target: list, player_pos:list) -> None:
         pitch *= -1
 
 
-    direction = ms.player_orientation()
-
-    if direction[0] > 180:
-        direction[0]*=-1
-        direction[0]%=180
-        direction[0]*=-1
-    elif direction[0] < -180:
-        direction[0]%=180
+    direction = get_player_orientation()
 
     dy = (yaw-direction[0])
 
@@ -115,11 +109,9 @@ def look_at_block(target: list, player_pos:list) -> None:
     dy/=n
     dp/=n
     for i in range(n):
-        y = direction[0]
-        p = direction[1]
-        ms.player_set_orientation(y+dy, p+dp)
         direction[0]+=dy
         direction[1]+=dp
+        ms.player_set_orientation(direction[0]+dy, direction[1]+dp)
         
         sleep(0.015)
 
@@ -139,6 +131,7 @@ def positioner():
     global blocks_mined
     old_pos:list = None
     old_mined:int = 0
+    tries = 0
     while not stop_event.is_set():
         
         pos = ms.player_position()
@@ -147,11 +140,20 @@ def positioner():
             clear_queue(mine_blocks_queue)
             find_blocks_queue.put(pos)
             old_pos = pos
+            tries = 0
+        
 
-        elif old_mined < blocks_mined-2:
+        elif old_mined < blocks_mined:
             clear_queue(mine_blocks_queue)
             find_blocks_queue.put(pos)
             old_mined = blocks_mined
+            tries = 0
+
+        
+        elif mine_blocks_queue.qsize() == 0 and tries<3:
+            find_blocks_queue.put(pos)
+            tries+=1
+
 
         sleep(0.3)
 
@@ -176,7 +178,7 @@ def checker():
         offsets = range(1,5)
 
         futures = {
-            executor.submit(check_blocks, pos, offset, block_list): i for i, offset in enumerate(offsets)
+            executor.submit(find_blocks, pos, offset, block_list): i for i, offset in enumerate(offsets)
         }
         results = [None] * len(offsets)
         for future in as_completed(futures):
@@ -192,8 +194,7 @@ def checker():
 
         find_blocks_queue.task_done()
 
-def check_blocks(pos:list, offset:int, block_list) -> list:
-    return find_blocks(pos, offset, block_list)
+
     
 
 
@@ -214,9 +215,10 @@ def miner():
         block_found = task[0]
         player_pos = task [1]
 
-        
-        look_at_block(block_found, player_pos)
+
+
         try:
+            look_at_block(block_found, player_pos) 
             targeted_block = ms.player_get_targeted_block()[0]
         except TypeError:
             targeted_block = []
