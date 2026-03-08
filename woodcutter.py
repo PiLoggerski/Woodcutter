@@ -282,9 +282,12 @@ def on_press(key):
     if key == keyboard.Key.delete:
         ready_to_mine.clear()
         stop_event.set()
+
         ms.player_press_attack(False)
         sleep(0.5)
         ready_to_mine.set()
+   
+        ms.echo("Beavers left your body!")
         return False
     
     elif key == keyboard.KeyCode.from_char("m"):
@@ -293,6 +296,8 @@ def on_press(key):
         else:
             ready_to_mine.set()
 
+
+ms.echo("Beavers have possesed your body!\nTo exorcise them press \"DEL\" button.\nTo make them start or pause chopping wood press \"m\"")
 
 executor = ThreadPoolExecutor(max_workers=4)
    
